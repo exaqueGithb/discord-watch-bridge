@@ -57,9 +57,13 @@ intents.message_content = True  # required to read message text
 
 bot = discord.Client(intents=intents)
 
+_connected_once = False   # set when a login attempt actually reaches Discord
+
 
 @bot.event
 async def on_ready():
+    global _connected_once
+    _connected_once = True
     print(f"[bot] logged in as {bot.user} ({len(bot.guilds)} servers)", flush=True)
 
 
@@ -843,6 +847,68 @@ def build_app() -> web.Application:
     return app
 
 
+FIRST_RETRY_DELAY = 60
+MAX_RETRY_DELAY = 600
+
+
+def short_error(exc: BaseException, limit: int = 160) -> str:
+    """One readable line for the log; Discord error bodies are pages of HTML."""
+    text = " ".join(str(exc).split())
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def reset_http_connector() -> None:
+    """Let the next login build its own connector.
+
+    The client keeps one aiohttp connector for every login, and closing the
+    client closes it, so a second login would fail with "Session is closed".
+    """
+    http = getattr(bot, "http", None)
+    connector = getattr(http, "connector", None)
+    if connector is not None and getattr(connector, "closed", False):
+        http.connector = discord.utils.MISSING
+
+
+async def run_bot():
+    """Keep the Discord connection up across temporary refusals.
+
+    Discord can answer a login from a shared hosting IP with 429 while that IP
+    is being rate limited (Cloudflare 1015). That clears up by itself, so the
+    web server must keep running: log one short line and retry with backoff
+    instead of letting the process exit.
+    """
+    global _connected_once
+
+    delay = FIRST_RETRY_DELAY
+    while True:
+        try:
+            async with bot:
+                await bot.start(BOT_TOKEN)
+        except (discord.LoginFailure, discord.PrivilegedIntentsRequired) as exc:
+            # Neither of these gets better by trying again.
+            print(f"[bot] Discord refused the login ({short_error(exc)}); "
+                  "check DISCORD_BOT_TOKEN and the intents", flush=True)
+            while True:
+                await asyncio.sleep(3600)
+        except Exception as exc:
+            print(f"[bot] {type(exc).__name__}: {short_error(exc)}", flush=True)
+        else:
+            print("[bot] the Discord connection was closed", flush=True)
+
+        # A closed client cannot log in again until its state is cleared.
+        if bot.is_closed():
+            bot.clear()
+        reset_http_connector()
+
+        if _connected_once:
+            _connected_once = False
+            delay = FIRST_RETRY_DELAY
+
+        print(f"[bot] retrying in {delay}s; the web server stays up", flush=True)
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, MAX_RETRY_DELAY)
+
+
 async def main():
     app = build_app()
     runner = web.AppRunner(app)
@@ -859,11 +925,7 @@ async def main():
             await asyncio.sleep(3600)
 
     try:
-        await bot.start(BOT_TOKEN)
-    except discord.LoginFailure:
-        print("[bot] the token was rejected by Discord; check DISCORD_BOT_TOKEN", flush=True)
-        while True:
-            await asyncio.sleep(3600)
+        await run_bot()
     finally:
         await runner.cleanup()
 
