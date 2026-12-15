@@ -1,4 +1,4 @@
-# watch-discord-relay
+# discord-watch-bridge
 
 갤럭시 워치 크롬처럼 화면이 작고 브라우저 로그인이 번거로운 기기에서 디스코드 채널을 보고,
 바로 답장까지 보낼 수 있게 만든 초경량 중계 서버입니다.
@@ -9,7 +9,7 @@
 - **웹 서버**: 4자리 PIN으로 잠긴 워치용 한 페이지를 제공합니다.
 
 ```
-워치 크롬  ⇄  watch-discord-relay (봇 + 웹)  ⇄  디스코드 채널
+워치 크롬  ⇄  discord-watch-bridge (봇 + 웹)  ⇄  디스코드 채널
 ```
 
 ## 기능
@@ -63,7 +63,7 @@ source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
 export DISCORD_BOT_TOKEN="봇 토큰"
-export WATCH_PIN="1234"
+export WATCH_PIN="0000"
 export DEFAULT_CHANNEL_ID="채널 ID"
 
 python app.py
@@ -117,7 +117,7 @@ Render 무료 웹 서비스는 15분 동안 요청이 없으면 잠들고, 다�
 | --- | --- | --- |
 | `GET` | `/` | 워치용 페이지 |
 | `GET` | `/health` | 상태 확인 |
-| `POST` | `/api/login` | `{"pin":"1234"}` → 세션 토큰 |
+| `POST` | `/api/login` | `{"pin":"0000"}` → 세션 토큰 |
 | `POST` | `/api/logout` | 세션 종료 |
 | `GET` | `/api/state` | 봇 상태와 채널 목록 |
 | `GET` | `/api/messages?channel=ID&after=ID` | 메시지 조회 (`before`로 이전 메시지) |
